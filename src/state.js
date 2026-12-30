@@ -1,7 +1,9 @@
 // Persistent client-side state (Cart, Coupon, Recommended Size, Captured Orders)
+// Enforces per-SKU factory size availability so unavailable sizes can NEVER be added to cart.
 
 import { STORE_CONFIG } from './store-config.js';
 import { normalizeCoupon } from './pricing.js';
+import { getProductFactorySpec } from './products.js';
 
 function safeRead(key, fallback) {
   try {
@@ -38,7 +40,16 @@ export const store = {
   },
 
   addToCart({ product, optionLabel, size, qty = 1 }) {
-    const key = `${product.sku}__${optionLabel}__${size}`;
+    const spec = getProductFactorySpec(product, size);
+    if (!spec || !spec.available || !spec.factorySize) {
+      return false;
+    }
+
+    const optObj =
+      product.options?.find((o) => o.label === optionLabel) ||
+      product.options?.[0] || { label: optionLabel, factoryColor: '' };
+
+    const key = `${product.sku}__${optObj.label}__${size}`;
     const existing = this.cart.find((item) => item.key === key);
     if (existing) {
       existing.qty += qty;
@@ -47,18 +58,29 @@ export const store = {
         key,
         productId: product.id,
         sku: product.sku,
+        internalSku: product.internalSku || product.sku,
         name: product.name,
-        option: optionLabel,
+        option: optObj.label,
         size,
+        krSize: size,
+        factoryOfferId: product.factoryOfferId,
+        factorySize: spec.factorySize,
+        factoryColor: optObj.factoryColor,
+        factoryChestCm: spec.chestCm,
+        factoryBackCm: spec.backCm,
+        weightG: product.weightG,
+        hsCode: product.hsCode,
+        englishCustomsName: product.englishCustomsName,
         price: product.price,
         qty,
-        image: product.images[0].src,
+        image: product.images[optObj.imageIdx ?? 0]?.src || product.images[0].src,
         supplierUrl: product.supplierUrl,
         supplierCostCny: product.supplierCostCny,
       });
     }
     safeWrite(STORE_CONFIG.storageKeys.cart, this.cart);
     this.notify();
+    return true;
   },
 
   updateQty(key, delta) {

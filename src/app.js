@@ -1,7 +1,18 @@
-// OAT & PAW (오트앤포) Main Storefront Controller (ES Module, zero external dependencies)
+// OAT & PAW (오트앤포) V2 Main Storefront Controller (ES Module, zero external dependencies)
 
 import { STORE_CONFIG } from './store-config.js';
-import { PRODUCTS, SIZE_TABLE, REVIEWS, FAQS, LEGAL_DOCS } from './products.js';
+import {
+  ALL_KR_SIZES,
+  BREED_PRESETS,
+  PRODUCTS,
+  SIZE_TABLE,
+  REVIEWS,
+  FAQS,
+  LEGAL_DOCS,
+  getProductFactorySpec,
+  isSizeAvailableForProduct,
+  getDefaultAvailableSize,
+} from './products.js';
 import {
   formatKRW,
   validateCoupon,
@@ -10,6 +21,7 @@ import {
   validatePCCC,
   formatKrPhone,
   validateKrPhone,
+  romanizeKoreanName,
   generateOrderId,
 } from './pricing.js';
 import { store, isAdminMode } from './state.js';
@@ -18,7 +30,10 @@ import { renderAdminDrawer } from './admin-ops.js';
 // DOM refs
 const els = {
   catalogGrid: document.getElementById('catalog-grid'),
+  catalogFilterNote: document.getElementById('catalog-filter-note'),
+  breedPresetsRow: document.getElementById('breed-presets-row'),
   sizeGuideTbody: document.getElementById('size-guide-tbody'),
+  skuSizeMatrixTbody: document.getElementById('sku-size-matrix-tbody'),
   reviewsGrid: document.getElementById('reviews-grid'),
   faqList: document.getElementById('faq-list'),
   cartCountBadge: document.getElementById('cart-count-badge'),
@@ -34,6 +49,7 @@ const els = {
   calcRecCode: document.getElementById('calc-rec-code'),
   calcRecWeight: document.getElementById('calc-rec-weight'),
   calcRecNote: document.getElementById('calc-rec-note'),
+  calcMatchingSkus: document.getElementById('calc-matching-skus'),
   applyRecSizeBtn: document.getElementById('apply-rec-size-btn'),
   // Product modal
   productModal: document.getElementById('product-modal'),
@@ -71,7 +87,8 @@ const els = {
   toast: document.getElementById('toast'),
 };
 
-let currentCalcRec = recommendKoreanSize({ chestCm: 36, backCm: 25, isFluffy: true });
+let activePresetId = 'bichon';
+let currentCalcRec = recommendKoreanSize({ chestCm: 40, backCm: 29, isFluffy: true });
 let toastTimer = null;
 
 function showToast(msg) {
@@ -102,33 +119,71 @@ function closeLayer(el) {
   syncBodyLock();
 }
 
-// 1. Render Catalog Grid
+// 1. Render Catalog Grid (reflects recommended size match & honest unavailable size notes)
 function renderCatalog() {
+  const recSize = store.recommendedSize;
+
+  if (els.catalogFilterNote) {
+    if (recSize) {
+      const availCount = PRODUCTS.filter((p) => isSizeAvailableForProduct(p, recSize)).length;
+      els.catalogFilterNote.innerHTML = `내 추천 사이즈 <strong>${recSize}</strong> 착용 가능 <strong>${availCount}/4종</strong> 하이라이트 중 · 상품별 실측 단면(cm)을 확인하세요.`;
+    } else {
+      els.catalogFilterNote.textContent = '카드를 눌러 실물 디테일과 상품별 실제 평면 실측(cm)을 확인해 보세요.';
+    }
+  }
+
   els.catalogGrid.innerHTML = PRODUCTS.map((p) => {
     const offPct = Math.round(((p.compareAt - p.price) / p.compareAt) * 100);
-    const secondImg = p.images[1] ? p.images[1].src : p.images[0].src;
-    const isBest = p.badge === 'BEST' || p.badge === 'NEW';
+    const secondImg = p.images[1] ? p.images[1] : p.images[0];
+    const isSageBadge = p.badge === 'BEST' || p.badge === '70g 초경량' || p.badge === 'WATERPROOF';
+
+    const recSpec = recSize ? getProductFactorySpec(p, recSize) : null;
+    const isRecMatch = Boolean(recSpec && recSpec.available);
+    const isRecUnavailable = Boolean(recSize && recSpec && !recSpec.available);
+
+    const unavailableBadges = Object.values(p.unavailableReason || {});
+    const sizePillsHtml = ALL_KR_SIZES.map((sz) => {
+      const avail = isSizeAvailableForProduct(p, sz);
+      const isHighlight = recSize === sz && avail;
+      return `<span class="mini-size-chip ${avail ? '' : 'is-off'} ${isHighlight ? 'is-rec' : ''}" title="${avail ? `${sz} 착용 가능` : p.unavailableReason?.[sz] || `${sz} 미출시`}">${sz}</span>`;
+    }).join('');
+
+    let matchBannerHtml = '';
+    if (isRecMatch) {
+      matchBannerHtml = `<div class="card-match-pill is-ok">내 추천 ${recSize} 착용 가능 · 가슴 ${recSpec.chestCm}cm</div>`;
+    } else if (isRecUnavailable) {
+      matchBannerHtml = `<div class="card-match-pill is-off">${recSpec.reason}</div>`;
+    }
+
     return `
-      <article class="product-card" data-product-id="${p.id}">
+      <article class="product-card ${isRecMatch ? 'is-size-match' : ''} ${isRecUnavailable ? 'is-size-unavailable' : ''}" data-product-id="${p.id}" data-sku="${p.sku}">
         <div class="product-media" data-open-product="${p.id}" role="button" tabindex="0" aria-label="${p.name} 상세 보기">
-          <img class="img-main" src="${p.images[0].src}" alt="${p.images[0].alt}" decoding="async" />
-          <img class="img-hover" src="${secondImg}" alt="${p.name} 실물 디테일" decoding="async" />
+          <img class="img-main" src="${p.images[0].src}" alt="${p.images[0].alt}" />
+          <img class="img-hover ${secondImg.fit === 'contain' ? 'is-contain' : ''}" src="${secondImg.src}" alt="${p.name} 실물 디테일" />
           <div class="product-badge-row">
-            <span class="badge-tag ${isBest ? 'is-sage' : ''}">${p.badge}</span>
-            <span class="badge-off">${offPct}% OFF</span>
+            <span class="badge-tag ${isSageBadge ? 'is-sage' : ''}">${p.badge}</span>
+            <span class="badge-off">${p.badge.includes('g') ? `${offPct}% OFF` : `${p.weightG}g · ${offPct}%`}</span>
           </div>
         </div>
         <div class="product-body">
-          <div class="product-meta">${p.badgeSub}</div>
+          <div class="product-meta">${p.sku} · ${p.badgeSub}</div>
           <h3 class="product-name" data-open-product="${p.id}">${p.name}</h3>
           <p class="product-sub">${p.subtitle}</p>
+          ${matchBannerHtml}
           <div class="product-price-row">
             <span class="price-now">${formatKRW(p.price)}</span>
             <span class="price-was">${formatKRW(p.compareAt)}</span>
           </div>
-          <div class="product-sizes-hint">사이즈: ${p.sizes.join(' · ')}</div>
+          <div class="product-sizes-row" aria-label="출시 사이즈">
+            ${sizePillsHtml}
+          </div>
+          ${
+            unavailableBadges.length
+              ? `<div class="product-unavail-note">${unavailableBadges.join(' · ')}</div>`
+              : `<div class="product-unavail-note is-full">전 5사이즈 출시 · 최대 58cm (코기 XL)</div>`
+          }
           <button type="button" class="product-card-btn" data-open-product="${p.id}">
-            상세보기 · 담기
+            실측 cm 보기 · 담기
           </button>
         </div>
       </article>
@@ -136,7 +191,31 @@ function renderCatalog() {
   }).join('');
 }
 
-// 2. Render Size Table & 3-Second Korean SM Size Calculator
+// 2. Render Breed Presets, Size Table, Per-SKU Flat-Lay cm Matrix & Calculator
+function renderBreedPresets() {
+  if (!els.breedPresetsRow) return;
+  els.breedPresetsRow.innerHTML = BREED_PRESETS.map(
+    (preset) => `
+      <button type="button" class="breed-preset-btn ${preset.id === activePresetId ? 'is-active' : ''}" data-preset-id="${preset.id}">
+        ${preset.label}
+      </button>
+    `
+  ).join('');
+
+  els.breedPresetsRow.querySelectorAll('[data-preset-id]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const preset = BREED_PRESETS.find((b) => b.id === btn.dataset.presetId);
+      if (!preset) return;
+      activePresetId = preset.id;
+      els.calcChest.value = String(preset.chestCm);
+      els.calcBack.value = String(preset.backCm);
+      els.calcFluffy.checked = preset.isFluffy;
+      renderBreedPresets();
+      updateSizeCalculator();
+    });
+  });
+}
+
 function renderSizeTable(highlightCode) {
   els.sizeGuideTbody.innerHTML = SIZE_TABLE.map(
     (row) => `
@@ -155,6 +234,58 @@ function renderSizeTable(highlightCode) {
   ).join('');
 }
 
+function renderSkuSizeMatrix(highlightCode) {
+  if (!els.skuSizeMatrixTbody) return;
+
+  document.querySelectorAll('.sku-matrix-table thead th[data-col-size]').forEach((th) => {
+    th.classList.toggle('is-col-active', th.dataset.colSize === highlightCode);
+  });
+
+  els.skuSizeMatrixTbody.innerHTML = PRODUCTS.map((p) => {
+    const cells = ALL_KR_SIZES.map((sz) => {
+      const spec = getProductFactorySpec(p, sz);
+      const isColActive = sz === highlightCode;
+      if (!spec || !spec.available) {
+        return `<td class="matrix-cell is-unavail ${isColActive ? 'is-col-active' : ''}" title="${spec?.reason || `${sz} 미출시`}">미출시</td>`;
+      }
+      return `<td class="matrix-cell ${isColActive ? 'is-col-active' : ''}"><strong>${spec.chestCm}</strong><span>/${spec.backCm}</span></td>`;
+    }).join('');
+
+    return `
+      <tr>
+        <td class="matrix-sku-cell">
+          <button type="button" class="matrix-sku-link" data-open-product="${p.id}">
+            <strong>${p.slot}</strong> ${p.shortName}
+            <small>${p.weightLabel}</small>
+          </button>
+        </td>
+        ${cells}
+      </tr>
+    `;
+  }).join('');
+}
+
+function renderMatchingSkuPills(recCode) {
+  if (!els.calcMatchingSkus) return;
+  els.calcMatchingSkus.innerHTML = PRODUCTS.map((p) => {
+    const spec = getProductFactorySpec(p, recCode);
+    if (spec && spec.available) {
+      return `
+        <button type="button" class="calc-sku-chip is-avail" data-open-product="${p.id}" data-open-size="${recCode}">
+          <span><strong>${p.slot}</strong> ${p.shortName}</span>
+          <em>가슴 ${spec.chestCm} · 등 ${spec.backCm}cm →</em>
+        </button>
+      `;
+    }
+    return `
+      <span class="calc-sku-chip is-disabled" aria-disabled="true">
+        <span><strong>${p.slot}</strong> ${p.shortName}</span>
+        <em>${spec?.reason || `${recCode} 미출시`}</em>
+      </span>
+    `;
+  }).join('');
+}
+
 function updateSizeCalculator() {
   const chestCm = Number(els.calcChest.value);
   const backCm = Number(els.calcBack.value);
@@ -167,9 +298,13 @@ function updateSizeCalculator() {
   els.calcRecCode.textContent = currentCalcRec.code;
   els.calcRecWeight.textContent = `${currentCalcRec.weightRange} (${currentCalcRec.breeds})`;
   els.calcRecNote.textContent = `${currentCalcRec.note}${isFluffy ? ' · 털 여유 +2cm 반영' : ''}`;
-  els.applyRecSizeBtn.textContent = `추천 사이즈(${currentCalcRec.code}) 상품 선택에 바로 적용하기`;
+
+  const availCount = PRODUCTS.filter((p) => isSizeAvailableForProduct(p, currentCalcRec.code)).length;
+  els.applyRecSizeBtn.textContent = `추천 사이즈(${currentCalcRec.code}) 적용 · 착용 가능 ${availCount}종 하이라이트`;
 
   renderSizeTable(currentCalcRec.code);
+  renderSkuSizeMatrix(currentCalcRec.code);
+  renderMatchingSkuPills(currentCalcRec.code);
 }
 
 // 3. Render Reviews & FAQ
@@ -203,30 +338,36 @@ function renderFaqs() {
   ).join('');
 }
 
-// 4. Product Detail Modal
-function openProductModal(productId) {
+// 4. Product Detail Modal (Per-SKU Real Flat-Lay cm + Honest Disabled Unavailable Sizes)
+function openProductModal(productId, preferredSizeOverride = '') {
   const product = PRODUCTS.find((p) => p.id === productId);
   if (!product) return;
 
   let activeImgIdx = 0;
   let selectedOption = product.options[0].label;
-  let selectedSize = store.recommendedSize && product.sizes.includes(store.recommendedSize)
-    ? store.recommendedSize
-    : 'SM';
+  const preferredSize = preferredSizeOverride || store.recommendedSize;
+  let selectedSize = getDefaultAvailableSize(product, preferredSize);
   let qty = 1;
 
   const offPct = Math.round(((product.compareAt - product.price) / product.compareAt) * 100);
   els.productModalTitle.textContent = `${product.name} · ${product.sku}`;
 
   function renderPdp() {
-    const activeImg = product.images[activeImgIdx];
-    const sizeInfo = SIZE_TABLE.find((s) => s.code === selectedSize) || SIZE_TABLE[1];
+    const activeImg = product.images[activeImgIdx] || product.images[0];
+    const sizeInfo = SIZE_TABLE.find((s) => s.code === selectedSize) || SIZE_TABLE[2];
+    const factorySpec = getProductFactorySpec(product, selectedSize);
+    const unavailableList = Object.entries(product.unavailableReason || {});
+
+    const recUnavailableNotice =
+      store.recommendedSize && !isSizeAvailableForProduct(product, store.recommendedSize)
+        ? `<div class="pdp-honest-warn">내 추천 사이즈 <strong>${store.recommendedSize}</strong>은(는) 이 상품에서 미출시입니다 (${product.unavailableReason?.[store.recommendedSize] || '미출시'}).</div>`
+        : '';
 
     els.productModalBody.innerHTML = `
       <div class="pdp-grid">
         <div class="pdp-gallery">
-          <div class="pdp-main-img-wrap">
-            <img src="${activeImg.src}" alt="${activeImg.alt}" id="pdp-main-image" />
+          <div class="pdp-main-img-wrap ${activeImg.fit === 'contain' ? 'is-contain-wrap' : ''}">
+            <img src="${activeImg.src}" alt="${activeImg.alt}" id="pdp-main-image" class="${activeImg.fit === 'contain' ? 'is-contain' : ''}" />
             <span class="pdp-img-caption">${activeImg.caption}</span>
           </div>
           <div class="pdp-thumbs">
@@ -243,7 +384,7 @@ function openProductModal(productId) {
 
         <div class="pdp-info">
           <div>
-            <span class="eyebrow">${product.badge} · ${product.badgeSub}</span>
+            <span class="eyebrow">${product.slot} · ${product.badge} · ${product.weightLabel}</span>
             <h3 class="pdp-title">${product.name}</h3>
             <p class="pdp-sub">${product.subtitle}</p>
           </div>
@@ -255,9 +396,17 @@ function openProductModal(productId) {
           </div>
 
           <div class="pdp-trust-badges">
-            <span class="pdp-trust-badge">3초 착탈</span>
-            <span class="pdp-trust-badge">암홀 끼임 ZERO</span>
-            <span class="pdp-trust-badge">메탈 D링 일체형</span>
+            <span class="pdp-trust-badge">실측 ${product.weightLabel}</span>
+            <span class="pdp-trust-badge">상품별 실측 cm 공개</span>
+            ${
+              product.isBundleCompanion
+                ? '<span class="pdp-trust-badge is-bundle">2벌 무료배송 추천 짝꿍</span>'
+                : '<span class="pdp-trust-badge">비숑 · 웨스티 맞춤 핏</span>'
+            }
+          </div>
+
+          <div class="pdp-honest-notice ${product.isBundleCompanion ? 'is-sage' : ''}">
+            ${product.honestNotice}
           </div>
 
           <div>
@@ -277,25 +426,55 @@ function openProductModal(productId) {
 
           <div>
             <div class="option-label">
-              <span>한국 맞춤 사이즈 선택</span>
-              <small>${store.recommendedSize ? `계산기 추천: ${store.recommendedSize}` : 'SM 한국 소형견 인기 핏'}</small>
+              <span>한국 맞춤 사이즈 선택 (의류 단면 가슴 cm)</span>
+              <small>${store.recommendedSize ? `계산기 추천: ${store.recommendedSize}` : '실측 단면 기준 선택'}</small>
             </div>
-            <div class="pill-group">
-              ${product.sizes
-                .map((sz) => {
-                  const isRec = store.recommendedSize === sz;
-                  const tagText = isRec ? '내 추천' : sz === 'SM' ? '인기' : '';
+            ${recUnavailableNotice}
+            <div class="pill-group" role="group" aria-label="사이즈 선택">
+              ${ALL_KR_SIZES.map((sz) => {
+                const spec = getProductFactorySpec(product, sz);
+                if (!spec || !spec.available) {
+                  const reason = spec?.reason || `${sz} 미출시`;
                   return `
-                    <button type="button" class="choice-pill size-pill ${sz === selectedSize ? 'is-selected' : ''}" data-size-code="${sz}">
+                    <button
+                      type="button"
+                      class="choice-pill size-pill is-disabled"
+                      data-size-code="${sz}"
+                      data-unavailable="true"
+                      disabled
+                      aria-disabled="true"
+                      title="${reason}"
+                    >
                       <span>${sz}</span>
-                      ${tagText ? `<span class="size-rec-tag">${tagText}</span>` : ''}
+                      <span class="size-unavail-tag">미출시</span>
                     </button>
                   `;
-                })
-                .join('')}
+                }
+                const isRec = store.recommendedSize === sz;
+                return `
+                  <button
+                    type="button"
+                    class="choice-pill size-pill ${sz === selectedSize ? 'is-selected' : ''}"
+                    data-size-code="${sz}"
+                  >
+                    <span>${sz}</span>
+                    <span class="size-cm-sub">${spec.chestCm}cm</span>
+                    ${isRec ? '<span class="size-rec-tag">내 추천</span>' : ''}
+                  </button>
+                `;
+              }).join('')}
             </div>
+
+            ${
+              unavailableList.length
+                ? `<div class="pdp-unavail-inline">${unavailableList.map(([, reason]) => `※ ${reason}`).join(' · ')}</div>`
+                : ''
+            }
+
             <div class="pdp-selected-fit">
-              <strong>${sizeInfo.code} 실측 기준:</strong> 가슴둘레 ${sizeInfo.chestMin}–${sizeInfo.chestMax}cm · 등길이 ${sizeInfo.backMin}–${sizeInfo.backMax}cm (${sizeInfo.weightRange})
+              <strong>선택 ${selectedSize} 의류 실측 단면:</strong>
+              가슴둘레 <strong>${factorySpec?.chestCm ?? '-'}cm</strong> · 등길이 <strong>${factorySpec?.backCm ?? '-'}cm</strong>${factorySpec?.neckCm ? ` · 목둘레 ${factorySpec.neckCm}cm` : ''}
+              <span class="pdp-fit-body-ref">(권장 아이 가슴 ${sizeInfo.chestMin}–${sizeInfo.chestMax}cm · ${sizeInfo.weightRange})</span>
             </div>
           </div>
 
@@ -305,7 +484,7 @@ function openProductModal(productId) {
               <span id="pdp-qty-val">${qty}</span>
               <button type="button" id="pdp-qty-plus" aria-label="수량 증가">+</button>
             </div>
-            <button type="button" class="btn btn-sage" id="pdp-add-to-cart" style="flex:1;">
+            <button type="button" class="btn btn-sage" id="pdp-add-to-cart" style="flex:1;" ${factorySpec?.available ? '' : 'disabled'}>
               장바구니 담기 · ${formatKRW(product.price * qty)}
             </button>
           </div>
@@ -315,27 +494,41 @@ function openProductModal(productId) {
           </ul>
 
           <div class="pdp-specs">
-            <strong>소재 · 스펙:</strong> ${product.fabric} · ${product.weightInfo}
+            <strong>소재 · 실측 무게:</strong> ${product.fabric} · <strong>${product.weightInfo}</strong>
           </div>
 
-          <details class="faq-item">
-            <summary style="padding:11px 14px; font-size:13px;">S / SM / M / L / XL 전체 실측 사이즈표 보기</summary>
+          <details class="faq-item" open>
+            <summary style="padding:11px 14px; font-size:13px;">${product.slot} 실제 의류 단면 cm 사이즈표 (S ~ XL)</summary>
             <div style="padding:0 12px 12px;">
               <div class="size-table-wrap">
                 <table class="size-table">
                   <thead>
-                    <tr><th>사이즈</th><th>가슴둘레</th><th>등길이</th><th>권장 체중</th></tr>
+                    <tr>
+                      <th>KR 사이즈</th>
+                      <th>의류 가슴(cm)</th>
+                      <th>의류 등길이(cm)</th>
+                      <th>권장 체중</th>
+                    </tr>
                   </thead>
                   <tbody>
-                    ${SIZE_TABLE.map(
-                      (row) => `
-                      <tr class="${row.code === selectedSize ? 'is-recommended' : ''}">
-                        <td><strong>${row.code}</strong></td>
-                        <td>${row.chestMin}–${row.chestMax}cm</td>
-                        <td>${row.backMin}–${row.backMax}cm</td>
-                        <td>${row.weightRange}</td>
-                      </tr>`
-                    ).join('')}
+                    ${ALL_KR_SIZES.map((sz) => {
+                      const rowMeta = SIZE_TABLE.find((r) => r.code === sz);
+                      const spec = getProductFactorySpec(product, sz);
+                      if (!spec || !spec.available) {
+                        return `
+                          <tr class="is-unavail-row">
+                            <td><strong>${sz}</strong></td>
+                            <td colspan="3">${spec?.reason || `${sz} 미출시`}</td>
+                          </tr>`;
+                      }
+                      return `
+                        <tr class="${sz === selectedSize ? 'is-recommended' : ''}">
+                          <td><strong>${sz}</strong></td>
+                          <td>${spec.chestCm} cm</td>
+                          <td>${spec.backCm} cm</td>
+                          <td>${rowMeta?.weightRange || spec.weightKg}</td>
+                        </tr>`;
+                    }).join('')}
                   </tbody>
                 </table>
               </div>
@@ -356,13 +549,19 @@ function openProductModal(productId) {
     els.productModalBody.querySelectorAll('[data-opt-label]').forEach((btn) => {
       btn.addEventListener('click', () => {
         selectedOption = btn.dataset.optLabel;
+        const optObj = product.options.find((o) => o.label === selectedOption);
+        if (optObj && typeof optObj.imageIdx === 'number' && product.images[optObj.imageIdx]) {
+          activeImgIdx = optObj.imageIdx;
+        }
         renderPdp();
       });
     });
 
-    els.productModalBody.querySelectorAll('[data-size-code]').forEach((btn) => {
+    els.productModalBody.querySelectorAll('[data-size-code]:not([disabled])').forEach((btn) => {
       btn.addEventListener('click', () => {
-        selectedSize = btn.dataset.sizeCode;
+        const nextSz = btn.dataset.sizeCode;
+        if (!isSizeAvailableForProduct(product, nextSz)) return;
+        selectedSize = nextSz;
         renderPdp();
       });
     });
@@ -378,12 +577,20 @@ function openProductModal(productId) {
     });
 
     els.productModalBody.querySelector('#pdp-add-to-cart')?.addEventListener('click', () => {
-      store.addToCart({
+      if (!isSizeAvailableForProduct(product, selectedSize)) {
+        showToast('선택하신 사이즈는 미출시 상품입니다.');
+        return;
+      }
+      const added = store.addToCart({
         product,
         optionLabel: selectedOption,
         size: selectedSize,
         qty,
       });
+      if (!added) {
+        showToast('장바구니에 담을 수 없는 사이즈입니다.');
+        return;
+      }
       closeLayer(els.productModal);
       openLayer(els.cartDrawer);
       showToast(`${product.name} (${selectedSize}) 장바구니에 담았습니다.`);
@@ -414,7 +621,7 @@ function renderCartAndBadges() {
     els.shippingMeterText.classList.remove('is-free');
     els.shippingProgressFill.style.width = '0%';
   } else if (totals.isFreeShipping) {
-    els.shippingMeterText.textContent = '무료배송 조건 달성! 웨이하이 특송 배송비 ₩3,500 무료';
+    els.shippingMeterText.textContent = `무료배송 조건 달성! 웨이하이 특송 배송비 ₩3,500 무료 (총 실측 ${totals.totalWeightG}g)`;
     els.shippingMeterText.classList.add('is-free');
     els.shippingProgressFill.style.width = '100%';
   } else {
@@ -423,12 +630,12 @@ function renderCartAndBadges() {
     els.shippingProgressFill.style.width = `${totals.progressPct}%`;
   }
 
-  // Cart items
+  // Cart items + smart 70g bundle upsell when under free-shipping threshold
   if (store.cart.length === 0) {
     els.cartItemsContainer.innerHTML = `
       <div class="cart-empty">
         <p style="margin:0; font-weight:700; color:var(--ink);">장바구니가 비어 있습니다.</p>
-        <p style="margin:0; font-size:13px;">성수동 감성 3초 하네스 신상 4종을 둘러보세요.</p>
+        <p style="margin:0; font-size:13px;">비숑 · 웨스티 성수동 신상 4종을 둘러보세요.</p>
         <button type="button" class="btn btn-outline" id="empty-browse-btn">상품 보러가기</button>
       </div>
     `;
@@ -437,9 +644,30 @@ function renderCartAndBadges() {
       document.getElementById('collection')?.scrollIntoView({ behavior: 'smooth' });
     });
   } else {
-    els.cartItemsContainer.innerHTML = store.cart
-      .map(
-        (item) => `
+    const knitProduct = PRODUCTS.find((p) => p.id === 'pinstripe-knit');
+    const hasKnit = store.cart.some((i) => i.productId === 'pinstripe-knit');
+    const bundleUpsellSize = store.recommendedSize || 'M';
+    const upsellHtml =
+      knitProduct && !hasKnit && !totals.isFreeShipping
+        ? `
+        <div class="cart-bundle-upsell">
+          <img src="${knitProduct.images[0].src}" alt="${knitProduct.name}" />
+          <div>
+            <span class="upsell-tag">70g 초경량 · 무료배송 짝꿍</span>
+            <strong>${knitProduct.shortName} (${formatKRW(knitProduct.price)})</strong>
+            <p>함께 담으면 ₩50,000 이상 무료배송 즉시 달성!</p>
+            <button type="button" class="upsell-add-btn" id="cart-add-knit-upsell">
+              ${bundleUpsellSize} 사이즈 바로 추가 +
+            </button>
+          </div>
+        </div>
+      `
+        : '';
+
+    els.cartItemsContainer.innerHTML =
+      store.cart
+        .map(
+          (item) => `
         <div class="cart-item" data-cart-key="${item.key}">
           <img src="${item.image}" alt="${item.name}" />
           <div class="cart-item-info">
@@ -447,7 +675,7 @@ function renderCartAndBadges() {
               <div class="cart-item-name">${item.name}</div>
               <button type="button" class="cart-remove-btn" data-remove-key="${item.key}" aria-label="${item.name} 삭제">삭제</button>
             </div>
-            <div class="cart-item-meta">${item.option} · 사이즈 <strong>${item.size}</strong></div>
+            <div class="cart-item-meta">${item.option} · 사이즈 <strong>${item.size}</strong>${item.factoryChestCm ? ` (가슴 ${item.factoryChestCm}cm)` : ''}${item.weightG ? ` · ${item.weightG}g` : ''}</div>
             <div class="cart-item-bottom">
               <div class="qty-mini">
                 <button type="button" data-qty-key="${item.key}" data-delta="-1" aria-label="수량 감소">−</button>
@@ -459,8 +687,8 @@ function renderCartAndBadges() {
           </div>
         </div>
       `
-      )
-      .join('');
+        )
+        .join('') + upsellHtml;
 
     els.cartItemsContainer.querySelectorAll('[data-qty-key]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -472,6 +700,17 @@ function renderCartAndBadges() {
       btn.addEventListener('click', () => {
         store.removeItem(btn.dataset.removeKey);
       });
+    });
+
+    els.cartItemsContainer.querySelector('#cart-add-knit-upsell')?.addEventListener('click', () => {
+      if (!knitProduct) return;
+      store.addToCart({
+        product: knitProduct,
+        optionLabel: knitProduct.options[0].label,
+        size: bundleUpsellSize,
+        qty: 1,
+      });
+      showToast(`70g 핀스트라이프 니트 (${bundleUpsellSize})가 추가되었습니다!`);
     });
   }
 
@@ -573,33 +812,29 @@ function openCheckoutModal() {
     <form id="checkout-form" novalidate>
       <div class="form-grid form-grid-2">
         <div class="field">
-          <label for="co-name">수령인 성함 <span class="req-star">*</span></label>
+          <label for="co-name">수령인 성함 (한글) <span class="req-star">*</span></label>
           <input type="text" id="co-name" name="name" required placeholder="예: 김민지" autocomplete="name" />
           <span class="field-error" id="err-name"></span>
         </div>
 
         <div class="field">
-          <label for="co-phone">휴대폰 번호 <span class="req-star">*</span></label>
-          <input type="tel" id="co-phone" name="phone" required placeholder="010-1234-5678" autocomplete="tel" />
-          <span class="field-error" id="err-phone"></span>
+          <label for="co-name-en">수령인 영문명 (통관용 · 선택)</label>
+          <input type="text" id="co-name-en" name="nameEn" placeholder="예: MINJI KIM (미입력 시 자동 표기)" autocomplete="off" />
+          <span class="field-guide">해외특송 세관 신고서에 함께 기재됩니다.</span>
         </div>
       </div>
 
       <div class="form-grid form-grid-2" style="margin-top:8px;">
         <div class="field">
-          <label for="co-postal">우편번호 (5자리) <span class="req-star">*</span></label>
-          <input type="text" id="co-postal" name="postalCode" required maxlength="5" inputmode="numeric" placeholder="예: 04778" />
-          <span class="field-error" id="err-postal"></span>
+          <label for="co-phone">휴대폰 번호 <span class="req-star">*</span></label>
+          <input type="tel" id="co-phone" name="phone" required placeholder="010-1234-5678" autocomplete="tel" />
+          <span class="field-error" id="err-phone"></span>
         </div>
 
         <div class="field">
-          <label for="co-memo">배송 메모</label>
-          <select id="co-memo" name="memo">
-            <option value="문 앞에 놓아주세요">문 앞에 놓아주세요</option>
-            <option value="배송 전 연락 바랍니다">배송 전 연락 바랍니다</option>
-            <option value="경비실에 맡겨주세요">경비실에 맡겨주세요</option>
-            <option value="부재 시 택배함에 넣어주세요">부재 시 택배함에 넣어주세요</option>
-          </select>
+          <label for="co-postal">우편번호 (5자리) <span class="req-star">*</span></label>
+          <input type="text" id="co-postal" name="postalCode" required maxlength="5" inputmode="numeric" placeholder="예: 04778" />
+          <span class="field-error" id="err-postal"></span>
         </div>
       </div>
 
@@ -610,10 +845,22 @@ function openCheckoutModal() {
           <span class="field-error" id="err-address"></span>
         </div>
 
-        <div class="field">
-          <label for="co-address-detail">상세 주소 (동·호수) <span class="req-star">*</span></label>
-          <input type="text" id="co-address-detail" name="addressDetail" required placeholder="예: 102동 804호" />
-          <span class="field-error" id="err-address-detail"></span>
+        <div class="form-grid form-grid-2">
+          <div class="field">
+            <label for="co-address-detail">상세 주소 (동·호수) <span class="req-star">*</span></label>
+            <input type="text" id="co-address-detail" name="addressDetail" required placeholder="예: 102동 804호" />
+            <span class="field-error" id="err-address-detail"></span>
+          </div>
+
+          <div class="field">
+            <label for="co-memo">배송 메모</label>
+            <select id="co-memo" name="memo">
+              <option value="문 앞에 놓아주세요">문 앞에 놓아주세요</option>
+              <option value="배송 전 연락 바랍니다">배송 전 연락 바랍니다</option>
+              <option value="경비실에 맡겨주세요">경비실에 맡겨주세요</option>
+              <option value="부재 시 택배함에 넣어주세요">부재 시 택배함에 넣어주세요</option>
+            </select>
+          </div>
         </div>
 
         <div class="field">
@@ -638,11 +885,11 @@ function openCheckoutModal() {
         <label class="channel-option ${defaultChannel === 'hosted' ? 'is-active' : ''}" data-channel-card="hosted">
           <input type="radio" name="paymentChannel" value="hosted" ${defaultChannel === 'hosted' ? 'checked' : ''} />
           <div>
-            <strong>해외 간편결제 이동 (${STORE_CONFIG.channels.hostedCheckoutProvider || 'PayPal / Creem / Eximbay'})</strong>
+            <strong>해외 간편결제 이동 (${STORE_CONFIG.channels.hostedCheckoutProvider || 'Airwallex / PayPal'})</strong>
             <span>${
               hasHostedCheckout
                 ? `주문서 저장 후 ${STORE_CONFIG.channels.hostedCheckoutProvider || '안전한 공식 외부 결제 페이지'}로 이동해 결제를 완료합니다.`
-                : '외부 간편결제 링크 연동 대기 중입니다. 선택 시 주문이 먼저 안전하게 예약되며 1:1 결제 링크를 발송해 드립니다.'
+                : 'Airwallex / PayPal 외부 간편결제 링크 연동 대기 중입니다. 선택 시 주문이 먼저 안전하게 예약되며 1:1 결제 링크를 발송해 드립니다.'
             }</span>
           </div>
         </label>
@@ -698,6 +945,8 @@ function openCheckoutModal() {
     e.preventDefault();
 
     const name = form.querySelector('#co-name').value.trim();
+    const rawNameEn = form.querySelector('#co-name-en').value.trim();
+    const nameEn = rawNameEn ? rawNameEn.toUpperCase() : romanizeKoreanName(name);
     const phoneCheck = validateKrPhone(phoneInput.value);
     const postalCode = form.querySelector('#co-postal').value.trim();
     const address = form.querySelector('#co-address').value.trim();
@@ -758,7 +1007,7 @@ function openCheckoutModal() {
     const nowStr = new Date().toLocaleString('ko-KR', { hour12: false });
     const paymentChannelLabel =
       channel === 'hosted'
-        ? (STORE_CONFIG.channels.hostedCheckoutProvider || 'Hosted Checkout Link')
+        ? (STORE_CONFIG.channels.hostedCheckoutProvider || 'Airwallex / PayPal')
         : '1:1 주문 예약 / KakaoTalk 확인';
 
     const orderRecord = {
@@ -768,6 +1017,7 @@ function openCheckoutModal() {
       paymentChannelLabel,
       customer: {
         name,
+        nameEn,
         phone: phoneCheck.formatted,
         postalCode,
         address,
@@ -779,7 +1029,7 @@ function openCheckoutModal() {
       totals,
     };
 
-    // Save locally for owner Merchant Ops (?admin=1) + Weihai CSV export
+    // Save locally for owner Merchant Ops (?admin=1) + Weihai V2 CSV export
     store.saveOrder(orderRecord);
 
     // Optional live Formspree / Webhook dispatch (only when configured in store-config.js)
@@ -812,7 +1062,7 @@ function renderOrderConfirmation(order) {
     `주문번호: ${order.orderId}`,
     `상품: ${itemSummary}`,
     `결제금액: ${formatKRW(order.totals.total)}`,
-    `수령인: ${order.customer.name} (${order.customer.phone})`,
+    `수령인: ${order.customer.name} (${order.customer.nameEn || '-'}) / ${order.customer.phone}`,
     `PCCC: ${order.customer.pccc}`,
   ].join('\n');
 
@@ -829,7 +1079,7 @@ function renderOrderConfirmation(order) {
 
       <div class="confirm-receipt">
         <div><span>주문번호</span><strong id="confirmed-order-id">${order.orderId}</strong></div>
-        <div><span>수령인</span><strong>${order.customer.name}</strong></div>
+        <div><span>수령인</span><strong>${order.customer.name} (${order.customer.nameEn || '-'})</strong></div>
         <div><span>연락처</span><strong>${order.customer.phone}</strong></div>
         <div><span>개인통관고유부호</span><strong class="ops-mono">${order.customer.pccc}</strong></div>
         <div><span>배송지</span><strong>[${order.customer.postalCode}] ${order.customer.address}</strong></div>
@@ -879,11 +1129,11 @@ function openLegalModal(docKey) {
 
 // 8. Wire Events & Initialize
 function bindEvents() {
-  // Open product detail modal from catalog or hero cards
+  // Open product detail modal from catalog, hero cards, or matching SKU pills
   document.addEventListener('click', (e) => {
     const prodTrigger = e.target.closest('[data-open-product]');
     if (prodTrigger) {
-      openProductModal(prodTrigger.dataset.openProduct);
+      openProductModal(prodTrigger.dataset.openProduct, prodTrigger.dataset.openSize || '');
       return;
     }
 
@@ -900,7 +1150,7 @@ function bindEvents() {
       });
     }
     if (e.key === 'Enter' && e.target.matches('[data-open-product]')) {
-      openProductModal(e.target.dataset.openProduct);
+      openProductModal(e.target.dataset.openProduct, e.target.dataset.openSize || '');
     }
   });
 
@@ -912,12 +1162,20 @@ function bindEvents() {
   });
 
   // Size calculator listeners
-  els.calcChest.addEventListener('input', updateSizeCalculator);
-  els.calcBack.addEventListener('input', updateSizeCalculator);
-  els.calcFluffy.addEventListener('change', updateSizeCalculator);
+  const onManualSlider = () => {
+    activePresetId = '';
+    renderBreedPresets();
+    updateSizeCalculator();
+  };
+  els.calcChest.addEventListener('input', onManualSlider);
+  els.calcBack.addEventListener('input', onManualSlider);
+  els.calcFluffy.addEventListener('change', onManualSlider);
+
   els.applyRecSizeBtn.addEventListener('click', () => {
     store.setRecommendedSize(currentCalcRec.code);
-    showToast(`추천 사이즈 ${currentCalcRec.code}이(가) 모든 상품 상세에 자동 적용되었습니다.`);
+    renderCatalog();
+    const availCount = PRODUCTS.filter((p) => isSizeAvailableForProduct(p, currentCalcRec.code)).length;
+    showToast(`추천 사이즈 ${currentCalcRec.code} 적용 완료 · 착용 가능 ${availCount}종이 하이라이트되었습니다.`);
     document.getElementById('collection')?.scrollIntoView({ behavior: 'smooth' });
   });
 
@@ -976,6 +1234,7 @@ function bindEvents() {
 
 function init() {
   renderCatalog();
+  renderBreedPresets();
   renderReviews();
   renderFaqs();
   updateSizeCalculator();

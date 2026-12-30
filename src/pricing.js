@@ -1,4 +1,4 @@
-// Pure KRW pricing, coupon, shipping, Korean SM size calculator, and PCCC validation helpers
+// Pure KRW pricing, coupon, shipping, Korean SM size calculator, PCCC validation & Hangul Romanization helpers
 
 import { STORE_CONFIG } from './store-config.js';
 import { SIZE_TABLE } from './products.js';
@@ -25,6 +25,7 @@ export function validateCoupon(raw) {
 export function calculateTotals(items, couponCode) {
   const subtotal = items.reduce((sum, item) => sum + item.price * item.qty, 0);
   const itemCount = items.reduce((sum, item) => sum + item.qty, 0);
+  const totalWeightG = items.reduce((sum, item) => sum + (Number(item.weightG) || 0) * item.qty, 0);
   const code = normalizeCoupon(couponCode);
   const couponObj = code ? STORE_CONFIG.coupons[code] : null;
   const discount = couponObj && subtotal > 0 ? Math.round(subtotal * couponObj.rate) : 0;
@@ -39,6 +40,7 @@ export function calculateTotals(items, couponCode) {
 
   return {
     itemCount,
+    totalWeightG,
     subtotal,
     couponCode: couponObj ? couponObj.code : '',
     couponLabel: couponObj ? couponObj.label : '',
@@ -98,6 +100,31 @@ export function validateKrPhone(raw) {
     return { valid: false, formatted, message: '010-0000-0000 형식으로 휴대폰 번호를 입력해 주세요.' };
   }
   return { valid: true, formatted, message: '' };
+}
+
+// Lightweight Revised Romanization fallback for Weihai customs Recipient EN when shopper leaves EN name blank
+const INITIALS = ['G', 'KK', 'N', 'D', 'TT', 'R', 'M', 'B', 'PP', 'S', 'SS', '', 'J', 'JJ', 'CH', 'K', 'T', 'P', 'H'];
+const MEDIALS = ['A', 'AE', 'YA', 'YAE', 'EO', 'E', 'YEO', 'YE', 'O', 'WA', 'WAE', 'OE', 'YO', 'U', 'WO', 'WE', 'WI', 'YU', 'EU', 'UI', 'I'];
+const FINALS = ['', 'K', 'K', 'K', 'N', 'N', 'N', 'T', 'L', 'L', 'L', 'L', 'L', 'L', 'L', 'L', 'M', 'P', 'P', 'T', 'T', 'NG', 'T', 'T', 'K', 'T', 'P', 'T'];
+
+export function romanizeKoreanName(raw) {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  if (/^[A-Za-z\s'-]+$/.test(trimmed)) return trimmed.toUpperCase();
+  const out = [];
+  for (const ch of trimmed) {
+    const code = ch.charCodeAt(0);
+    if (code >= 0xac00 && code <= 0xd7a3) {
+      const idx = code - 0xac00;
+      const cho = Math.floor(idx / 588);
+      const jung = Math.floor((idx % 588) / 28);
+      const jong = idx % 28;
+      out.push(INITIALS[cho] + MEDIALS[jung] + FINALS[jong]);
+    } else if (/[A-Za-z0-9\s-]/.test(ch)) {
+      out.push(ch.toUpperCase());
+    }
+  }
+  return out.join(' ').replace(/\s+/g, ' ').trim();
 }
 
 export function generateOrderId() {

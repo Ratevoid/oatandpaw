@@ -662,13 +662,14 @@ a {
 }
 
 .badge-tag {
-  padding: 4px 8px;
+  padding: 3px 7px;
   border-radius: 999px;
   background: rgba(36, 31, 27, 0.84);
   color: #FFFFFF;
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 800;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
 }
 
 .badge-tag.is-sage {
@@ -676,12 +677,26 @@ a {
 }
 
 .badge-off {
-  padding: 4px 7px;
+  padding: 3px 6px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.92);
   color: var(--leather);
-  font-size: 10.5px;
+  font-size: 9.5px;
   font-weight: 800;
+  white-space: nowrap;
+}
+
+@media (min-width: 768px) {
+  .badge-tag {
+    padding: 4px 8px;
+    font-size: 10px;
+    letter-spacing: 0.06em;
+  }
+
+  .badge-off {
+    padding: 4px 7px;
+    font-size: 10.5px;
+  }
 }
 
 .product-body {
@@ -943,6 +958,7 @@ input[type="range"] {
   align-items: center;
   gap: 5px;
   font-weight: 900;
+  white-space: nowrap;
 }
 
 .sm-star {
@@ -952,6 +968,7 @@ input[type="range"] {
   background: var(--sage);
   color: #FFFFFF;
   font-weight: 700;
+  white-space: nowrap;
 }
 
 /* Reviews Section */
@@ -2258,4 +2275,418 @@ input[type="range"] {
   .reviews-grid {
     grid-template-columns: repeat(4, 1fr);
   }
+}
+
+/* ==========================================================================
+   V2 Tier-1 Upgrades: Per-SKU Real cm Matrix, Breed Presets, Honest Disabled
+   Sizes, Detail Image Containment & 70g Bundle Upsell
+   ========================================================================== */
+
+.product-media img.is-contain,
+.pdp-main-img-wrap img.is-contain {
+  object-fit: contain;
+  background: #FFFFFF;
+  padding: 12px;
+}
+
+.pdp-main-img-wrap.is-contain-wrap {
+  background: #FFFFFF;
+}
+
+.product-card.is-size-match {
+  border-color: var(--sage);
+  box-shadow: 0 0 0 2px rgba(72, 99, 83, 0.16), var(--shadow-md);
+}
+
+.product-card.is-size-unavailable {
+  opacity: 0.76;
+}
+
+.card-match-pill {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 4px 8px;
+  border-radius: 8px;
+  line-height: 1.35;
+}
+
+.card-match-pill.is-ok {
+  background: var(--sage-soft);
+  color: var(--sage);
+  border: 1px solid var(--sage-border);
+}
+
+.card-match-pill.is-off {
+  background: var(--linen);
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+
+.product-sizes-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.mini-size-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 800;
+  background: var(--soft);
+  border: 1px solid var(--line-strong);
+  color: var(--ink-2);
+}
+
+.mini-size-chip.is-rec {
+  background: var(--sage);
+  border-color: var(--sage);
+  color: #FFFFFF;
+}
+
+.mini-size-chip.is-off {
+  background: var(--linen);
+  border-color: var(--line);
+  color: var(--subtle);
+  text-decoration: line-through;
+  opacity: 0.65;
+}
+
+.product-unavail-note {
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+.product-unavail-note.is-full {
+  color: var(--sage);
+  font-weight: 700;
+}
+
+/* Breed Quick-Pick Presets */
+.preset-label {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+
+.breed-presets-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.breed-preset-btn {
+  border: 1.5px solid var(--line-strong);
+  background: var(--soft);
+  color: var(--ink-2);
+  border-radius: 999px;
+  padding: 7px 11px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.breed-preset-btn:hover {
+  border-color: var(--sage);
+  color: var(--sage);
+}
+
+.breed-preset-btn.is-active {
+  background: var(--sage);
+  border-color: var(--sage);
+  color: #FFFFFF;
+}
+
+/* Per-SKU Match Chips Inside Calculator Card */
+.calc-sku-matches {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 6px;
+}
+
+.calc-sku-chip {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  font-size: 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.calc-sku-chip.is-avail {
+  background: rgba(188, 230, 201, 0.14);
+  color: #F3F8F5;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.calc-sku-chip.is-avail:hover {
+  background: rgba(188, 230, 201, 0.24);
+  border-color: #BCE6C9;
+}
+
+.calc-sku-chip.is-avail em {
+  font-style: normal;
+  font-weight: 800;
+  color: #BCE6C9;
+  white-space: nowrap;
+}
+
+.calc-sku-chip.is-disabled {
+  background: rgba(255, 255, 255, 0.05);
+  color: #A49B92;
+  border-style: dashed;
+}
+
+.calc-sku-chip.is-disabled em {
+  font-style: normal;
+  font-size: 11px;
+  color: #C9B3A5;
+  white-space: nowrap;
+}
+
+/* Per-SKU Real Flat-Lay cm Matrix */
+.table-block-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ink);
+  margin-bottom: 8px;
+}
+
+.sku-matrix-table th,
+.sku-matrix-table td {
+  padding: 9px 8px;
+  font-size: 12px;
+}
+
+.sku-matrix-table thead th.is-col-active {
+  background: var(--sage);
+  color: #FFFFFF;
+}
+
+.matrix-sku-cell {
+  min-width: 118px;
+}
+
+.matrix-sku-link {
+  border: 0;
+  background: none;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--ink);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.matrix-sku-link:hover {
+  color: var(--sage);
+}
+
+.matrix-sku-link small {
+  font-size: 10.5px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.matrix-cell {
+  text-align: center;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.matrix-cell span {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.matrix-cell.is-col-active {
+  background: var(--sage-soft);
+  color: var(--ink);
+}
+
+.matrix-cell.is-unavail {
+  color: var(--subtle);
+  font-size: 11px;
+  background: rgba(239, 234, 225, 0.55);
+}
+
+.matrix-cell.is-unavail.is-col-active {
+  background: #F4EAE3;
+  color: var(--leather);
+  font-weight: 700;
+}
+
+/* PDP Honest Notices & Disabled Size Buttons */
+.pdp-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pdp-thumb {
+  width: 72px;
+  height: 72px;
+}
+
+.pdp-trust-badge.is-bundle {
+  background: var(--leather-soft);
+  border-color: #E2C5B3;
+  color: var(--leather);
+}
+
+.pdp-honest-notice {
+  font-size: 12.5px;
+  line-height: 1.55;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--leather-soft);
+  border: 1px solid #E2C5B3;
+  color: #6B3E26;
+  font-weight: 600;
+}
+
+.pdp-honest-notice.is-sage {
+  background: var(--sage-soft);
+  border-color: var(--sage-border);
+  color: var(--sage-dark);
+}
+
+.pdp-honest-warn {
+  margin-bottom: 8px;
+  font-size: 12px;
+  padding: 8px 11px;
+  border-radius: 9px;
+  background: var(--danger-soft);
+  border: 1px solid #EBC0BC;
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.size-pill {
+  flex-direction: column;
+  gap: 1px;
+  min-width: 66px;
+  padding: 7px 10px;
+}
+
+.size-cm-sub {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.choice-pill.is-selected .size-cm-sub {
+  color: #E2F2E7;
+}
+
+.choice-pill.is-disabled,
+.choice-pill:disabled {
+  border-color: var(--line);
+  border-style: dashed;
+  background: var(--linen);
+  color: var(--subtle);
+  cursor: not-allowed;
+  opacity: 0.72;
+}
+
+.choice-pill.is-disabled:hover,
+.choice-pill:disabled:hover {
+  border-color: var(--line);
+}
+
+.size-unavail-tag {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--subtle);
+}
+
+.pdp-unavail-inline {
+  margin-top: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--leather);
+}
+
+.pdp-fit-body-ref {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--subtle);
+}
+
+.size-table tr.is-unavail-row td {
+  color: var(--subtle);
+  background: rgba(239, 234, 225, 0.5);
+  font-size: 12px;
+}
+
+/* Cart 70g Companion Bundle Upsell */
+.cart-bundle-upsell {
+  display: grid;
+  grid-template-columns: 60px 1fr;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--sage-soft);
+  border: 1px solid var(--sage-border);
+  align-items: center;
+}
+
+.cart-bundle-upsell img {
+  width: 60px;
+  height: 76px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--sage-border);
+}
+
+.upsell-tag {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--sage);
+  letter-spacing: 0.03em;
+}
+
+.cart-bundle-upsell strong {
+  display: block;
+  font-size: 13px;
+  color: var(--ink);
+  margin: 1px 0 2px;
+}
+
+.cart-bundle-upsell p {
+  margin: 0 0 6px;
+  font-size: 11.5px;
+  color: var(--ink-2);
+}
+
+.upsell-add-btn {
+  border: 1px solid var(--sage);
+  background: var(--sage);
+  color: #FFFFFF;
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.upsell-add-btn:hover {
+  background: var(--sage-dark);
 }
